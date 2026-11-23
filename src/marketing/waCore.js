@@ -10,7 +10,7 @@ const DEFAULT_RATES = {
   utility_usd: 0.002,
   authentication_usd: 0.002,
   service_usd: 0.002, // after 1,000 free service messages per number per month
-  usd_lkr: 300,
+  usd_lkr: 335, // CBSL buying ~331 / selling ~341 (2026); editable
   effective: '2026-10-01',
 };
 

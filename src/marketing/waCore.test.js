@@ -45,7 +45,7 @@ test('send parameters and preview are filled from the policy', () => {
 });
 
 test('cost estimate and charges', () => {
-  expect(estimate(1000, 'MARKETING')).toEqual({ count: 1000, category: 'marketing', rate_usd: 0.0732, usd: 73.2, lkr: 21960, usd_lkr: 300 });
+  expect(estimate(1000, 'MARKETING')).toEqual({ count: 1000, category: 'marketing', rate_usd: 0.0732, usd: 73.2, lkr: 24522, usd_lkr: 335 });
   expect(estimate(1000, 'utility').usd).toBe(2);
   expect(estimate(10, 'marketing', { usd_lkr: 310, marketing_usd: 0.08 }).lkr).toBe(248);
   expect(chargeFromPricing({ billable: true, category: 'marketing', type: 'regular' })).toBe(DEFAULT_RATES.marketing_usd);
