@@ -57,6 +57,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import GridOnIcon from '@mui/icons-material/GridOn';
 import { ymdLocal } from '../utils/dates';
+import { dependantsText } from './Dependants';
 
 /* ── All underwriting columns (for Excel & CSV) ───────────────────────── */
 // Derived from AddClientForm textFields + extra product-risk keys
@@ -185,6 +186,7 @@ async function exportUnderwritingExcel(clients) {
     // Other
     { key: 'birthday_policy',    header: 'Birthday Policy',        w: 14, isDate: true },
     { key: 'notes',              header: 'Notes',                  w: 32 },
+    { key: '_dependants',        header: 'Dependants',             w: 40, derived: c => dependantsText(c.dependants) },
   ];
 
   /* Title rows */

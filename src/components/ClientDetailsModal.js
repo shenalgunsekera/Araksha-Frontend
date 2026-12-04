@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { openFile, safeUrl } from '../storage';
 import { OtherDocumentsList, readOtherDocs } from './OtherDocuments';
+import { DependantsList, cleanDependants } from './Dependants';
 import { liveOsDays } from '../utils/osDays';
 import { liveCommission } from '../utils/commission';
 import { PRODUCTS } from '../config/products';
@@ -839,6 +840,12 @@ const ClientDetailsModal = ({ client, onClose, onOpenClient }) => {
             <Grid item xs={12} sm={6} md={4}><Field label="Email"                 value={client.email} /></Grid>
             <Grid item xs={12} sm={6} md={4}><Field label="Contact Person"        value={client.contact_person} /></Grid>
             <Grid item xs={12} sm={6} md={4}><Field label="Social Media"          value={client.social_media} /></Grid>
+            {cleanDependants(client.dependants).length > 0 && (
+              <>
+                <SubHeader title={`Dependants (${cleanDependants(client.dependants).length})`} />
+                <Grid item xs={12}><DependantsList value={client.dependants} /></Grid>
+              </>
+            )}
           </Grid>
         );
       case 2: /* Period of Insurance */

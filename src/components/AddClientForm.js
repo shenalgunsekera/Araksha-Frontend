@@ -3,6 +3,7 @@ import { collection, addDoc, doc, getDoc, updateDoc, serverTimestamp, getDocs, a
 import { db } from '../firebase';
 import { uploadFile as uploadToCloudinary, openFile } from '../storage';
 import OtherDocuments, { readOtherDocs } from './OtherDocuments';
+import { DependantsEditor, coversPeople, readDependants, cleanDependants } from './Dependants';
 import { logActivity } from '../utils/workSession';
 import { useAuth } from '../App';
 import { PRODUCTS } from '../config/products';
@@ -244,6 +245,7 @@ const SECTION_COLORS = {
   'Risk Information':         '#0891b2',
   'Claims History':           '#f59e0b',
   'Underwriting Information': '#7c3aed',
+  Dependants:                 '#0d9488',
   'Sum Insured':              '#059669',
   'Covers Required':          '#16a34a',
   'Additional Clauses':       '#15803d',
@@ -484,6 +486,8 @@ const AddClientForm = ({ onSuccess, onCancel, initialData = {}, isEdit = false, 
   const paymentsTotal    = payments.reduce((a, p) => a + num(p.amount_received), 0);
 
   // ── Endorsements (edit mode) ────────────────────────────────────────────
+  // Dependants covered under the same policy (spouse, children, parents …)
+  const [dependants, setDependants] = useState(() => readDependants(initialData.dependants));
   const [endorsements, setEndorsements] = useState(() =>
     Array.isArray(initialData.endorsements) ? initialData.endorsements : []);
   const freshDraft = () => ({
@@ -864,6 +868,9 @@ const AddClientForm = ({ onSuccess, onCancel, initialData = {}, isEdit = false, 
     );
   }, [productKey, allProducts]);
 
+  // Dependants apply to every policy that covers people (health, life, PA, travel …).
+  const showDependants = coversPeople({ ...fields, product_key: productKey || '' });
+
   /* Extra risk field values */
   const [riskValues, setRiskValues] = useState(() => {
     const rv = {};
@@ -939,6 +946,7 @@ const AddClientForm = ({ onSuccess, onCancel, initialData = {}, isEdit = false, 
         ...docUrls,
         other_documents: otherDocs, // extra named documents
         endorsements,    // recorded policy endorsements (with per-endorsement docs)
+        dependants: cleanDependants(dependants), // people covered besides the main applicant
         product_key: productKey || '',
         // Renewal chain linkage — carried through from a renewal prefill / prior record
         ...(initialData.renewal_of ? { renewal_of: initialData.renewal_of } : {}),
@@ -1038,6 +1046,7 @@ const AddClientForm = ({ onSuccess, onCancel, initialData = {}, isEdit = false, 
       product_key: productKey || initialData.product_key || '',
       new_renewal: 'Renewal',
       other_documents: otherDocs,
+      dependants: cleanDependants(dependants),
       renewal_of: initialData.id || '',  // the IMMEDIATE predecessor (forms a linear chain)
       root_policy_id: root,
       // A renewal is a fresh period: clear the previous period's payments and
@@ -1435,6 +1444,14 @@ const AddClientForm = ({ onSuccess, onCancel, initialData = {}, isEdit = false, 
                 </Grid>
               ))}
             </Grid>
+          </>
+        )}
+
+        {/* ── Dependants (policies that cover people) ──────── */}
+        {(showDependants || dependants.length > 0) && (
+          <>
+            <SectionHeader title="Dependants" />
+            <DependantsEditor value={dependants} onChange={setDependants} />
           </>
         )}
 

@@ -827,6 +827,10 @@ function QuoteRow({ quote, onSelect, onEdit, tab, onDelete, onResend, isManager,
                 <Chip label="🌐 Direct Website" size="small"
                   sx={{ bgcolor: 'rgba(37,94,171,0.12)', color: '#1D4E96', fontWeight: 700, fontSize: 10 }} />
               ) : null}
+              {quote.manual && (
+                <Chip label="✍️ Manual — no email" size="small"
+                  sx={{ bgcolor: 'rgba(107,114,128,0.12)', color: '#4B5563', fontWeight: 700, fontSize: 10 }} />
+              )}
               {hasCustomerSel && (
                 <Chip label={`🏆 ${quote.customer_selection.company_name}`} size="small"
                   sx={{ bgcolor: 'rgba(16,185,129,0.12)', color: '#059669', fontWeight: 700, fontSize: 10 }} />
@@ -995,7 +999,7 @@ function parseDynamicExtras(formData, storeKey) {
 }
 
 /* ── comparison view ──────────────────────────────────────────────────────── */
-function ComparisonView({ quote, onBack, onConfirm, allProducts = STATIC_PRODUCTS, broker = {}, companies = [] }) {
+function ComparisonView({ quote, autoAdd = false, onAutoAddDone, onBack, onConfirm, allProducts = STATIC_PRODUCTS, broker = {}, companies = [] }) {
   const product   = allProducts[quote?.product_key];
   // Locally removed responses (deleted by the broker) — filtered out immediately
   // while the Firestore write propagates.
@@ -1069,6 +1073,11 @@ function ComparisonView({ quote, onBack, onConfirm, allProducts = STATIC_PRODUCT
     setEditFiles([]);
     setEditError('');
   };
+
+  // A manual quote was just created — open the 'Add quote' form straight away.
+  useEffect(() => {
+    if (autoAdd) { openAdd(); onAutoAddDone?.(); }
+  }, [autoAdd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const uploadQuoteFiles = async (fileList) => {
     const files = Array.from(fileList || []);
@@ -2223,6 +2232,10 @@ const QuotationsPage = () => {
   const [quotes,        setQuotes]        = useState([]);
   const [companies,     setCompanies]     = useState([]);
   const [newQuoteOpen,  setNewQuoteOpen]  = useState(false);
+  // Manual quote: the insurers' quotes came to us directly (e.g. by email), so
+  // nothing is emailed — save the details and go straight to the comparison.
+  const [manualMode,    setManualMode]    = useState(false);
+  const [autoAddFor,    setAutoAddFor]    = useState(null);
   const [sendOpen,      setSendOpen]      = useState(false);
   const [formValues,    setFormValues]    = useState({});
   const [selectedCos,   setSelectedCos]  = useState([]);
@@ -2361,8 +2374,8 @@ const QuotationsPage = () => {
 
   // Incoming = not yet sent to any insurer. This is where website & marketer
   // submissions land so staff can review, edit, and forward them to insurers.
-  const incomingQuotes = filteredQuotes.filter(q => (q.sent_to?.length || 0) === 0);
-  const sentQuotes     = filteredQuotes.filter(q => (q.sent_to?.length || 0) > 0);
+  const incomingQuotes = filteredQuotes.filter(q => (q.sent_to?.length || 0) === 0 && !q.manual);
+  const sentQuotes     = filteredQuotes.filter(q => (q.sent_to?.length || 0) > 0 || q.manual);
   const receivedQuotes = filteredQuotes.filter(q => (q.responses?.length || 0) > 0);
   const compareQuotes  = receivedQuotes; // only quotes with at least 1 response can be compared
 
@@ -2375,6 +2388,7 @@ const QuotationsPage = () => {
   // (from the website or a marketer) so staff can review/edit before sending it
   // on to the insurers.
   const openEditQuote = (quote) => {
+    setManualMode(false);
     setEditingQuoteId(quote.id);
     setProduct(quote.product_key || 'fire');
     setFormValues({ ...(quote.form_data || {}) });
@@ -2393,6 +2407,7 @@ const QuotationsPage = () => {
       flushDraftSave();
     }
     setNewQuoteOpen(false);
+    setManualMode(false);
   };
 
   const handleCreateQuote = async () => {
@@ -2435,6 +2450,42 @@ const QuotationsPage = () => {
       }
 
       const reference = genRef(product, customerName, allP);
+      if (manualMode) {
+        const form_data = { ...formValues, araksha_ib_file_no: reference };
+        const ref = await addDoc(collection(db, 'quotes'), {
+          reference,
+          product_key:     product,
+          product_label:   allP[product]?.label || product,
+          form_data,
+          status:          'manual',
+          manual:          true,
+          source:          'manual',
+          sent_to:         [],
+          responses:       [],
+          created_by:      user?.uid || '',
+          created_by_name: userProfile?.full_name || user?.email?.split('@')[0] || 'Unknown',
+          created_at:      serverTimestamp(),
+          updated_at:      serverTimestamp(),
+        });
+        logActivity(`Created manual quote ${reference}${customerName ? ` for ${customerName}` : ''}`);
+        const q = {
+          id: ref.id, reference, product_key: product, product_label: allP[product]?.label || product,
+          form_data, status: 'manual', manual: true, source: 'manual', sent_to: [], responses: [],
+          created_by_name: userProfile?.full_name || '', created_at: { toDate: () => new Date() },
+        };
+        setQuotes(prev => [q, ...prev]);
+        setNewQuoteOpen(false);
+        setManualMode(false);
+        setFormValues({});
+        setDraftBanner(null);
+        setHasDraft(false);
+        try { sessionStorage.removeItem(DRAFT_KEY); } catch (_) {}
+        setAutoAddFor(ref.id);   // open "Add quote" as soon as the comparison shows
+        setCompareQuote(q);
+        setToast({ open: true, msg: `Manual quote ${reference} saved — now add each insurer's quote.`, severity: 'success' });
+        setSaving(false);
+        return;
+      }
       const ref = await addDoc(collection(db, 'quotes'), {
         reference,
         product_key:     product,
@@ -2924,6 +2975,7 @@ const QuotationsPage = () => {
             <input id="quote-restore-input" type="file" multiple accept=".json,.csv" style={{ display: 'none' }}
               onChange={handleRestoreFilesSelect} />
             <Button variant="contained" startIcon={<AddIcon />} onClick={() => {
+              setManualMode(false);
               try {
                 const saved = sessionStorage.getItem(DRAFT_KEY);
                 if (saved) {
@@ -2943,6 +2995,18 @@ const QuotationsPage = () => {
             }}>
               New Quote Request
             </Button>
+            <Tooltip title="Quotes already received directly (e.g. by email) — enter the details and add each insurer's quote yourself. Nothing is emailed.">
+              <Button variant="outlined" startIcon={<CompareArrowsIcon />} onClick={() => {
+                setManualMode(true);
+                setEditingQuoteId(null);
+                setDraftBanner(null);
+                setFormValues({});
+                setFieldErrors({});
+                setNewQuoteOpen(true);
+              }}>
+                Manual Quote (no email)
+              </Button>
+            </Tooltip>
           </Stack>
         </Stack>
 
@@ -2999,6 +3063,7 @@ const QuotationsPage = () => {
               <MenuItem value="all">All Status</MenuItem>
               <MenuItem value="draft">Draft</MenuItem>
               <MenuItem value="sent">Sent</MenuItem>
+              <MenuItem value="manual">Manual (no email)</MenuItem>
               <MenuItem value="partial">Partial</MenuItem>
               <MenuItem value="confirmed">Confirmed</MenuItem>
             </Select>
@@ -3024,7 +3089,7 @@ const QuotationsPage = () => {
 
         {/* Compare view */}
         {compareQuote ? (
-          <ComparisonView quote={quotes.find(q => q.id === compareQuote.id) || compareQuote} onBack={() => setCompareQuote(null)} onConfirm={handleConfirmQuote} allProducts={allP} broker={brokerInfo} companies={companies} />
+          <ComparisonView quote={quotes.find(q => q.id === compareQuote.id) || compareQuote} autoAdd={autoAddFor === compareQuote.id} onAutoAddDone={() => setAutoAddFor(null)} onBack={() => setCompareQuote(null)} onConfirm={handleConfirmQuote} allProducts={allP} broker={brokerInfo} companies={companies} />
         ) : (
           <>
             <Tabs value={tab} onChange={(_, v) => { setTab(v); setQPage(1); }} sx={{
@@ -3078,9 +3143,14 @@ const QuotationsPage = () => {
         {/* ── New Quote Dialog ── */}
         <Dialog open={newQuoteOpen} onClose={closeQuoteDialog} maxWidth="md" fullWidth>
           <DialogTitle>
-            {editingQuoteId ? 'Edit Quote — review & send to insurers' : 'New Quote Request'}
+            {editingQuoteId ? 'Edit Quote — review & send to insurers' : manualMode ? 'Manual Quote — quotes received directly' : 'New Quote Request'}
           </DialogTitle>
           <DialogContent sx={{ pt: 2.5 }}>
+            {manualMode && !editingQuoteId && (
+              <Alert severity="info" sx={{ mb: 2.5, fontSize: 12.5 }}>
+                No emails will be sent. Enter the customer's details, save, and the comparison opens so you can add each insurer's quote (premiums, covers, quotation PDF / photo) yourself.
+              </Alert>
+            )}
             {editingQuoteId && (
               <Alert severity="info" sx={{ mb: 2.5, fontSize: 12.5 }}>
                 Editing an incoming request. Update any details as needed, then continue to pick the insurers to send it to.
@@ -3147,7 +3217,7 @@ const QuotationsPage = () => {
             <Button onClick={closeQuoteDialog} variant="outlined"
               sx={{ borderColor: '#e0e0e0', color: '#6B7280' }}>Cancel</Button>
             <Button variant="contained" onClick={handleCreateQuote} disabled={saving}>
-              {saving ? 'Saving…' : 'Save & Select Insurers →'}
+              {saving ? 'Saving…' : manualMode && !editingQuoteId ? 'Save & Go to Comparison →' : 'Save & Select Insurers →'}
             </Button>
           </DialogActions>
         </Dialog>
